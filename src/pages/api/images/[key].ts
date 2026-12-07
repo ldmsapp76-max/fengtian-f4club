@@ -1,10 +1,11 @@
-// 奉天F4Club — Image Serve API (R2)
+// 奉天F4Club — Image Serve API (Aliyun OSS)
 import type { APIRoute } from 'astro';
+import { getOssConfig, ossGet } from '../../../lib/oss';
 
 export const GET: APIRoute = async ({ params, locals }) => {
   const runtime = (locals as any).runtime;
-  const IMAGES = runtime?.env?.IMAGES;
-  if (!IMAGES) {
+  const oss = getOssConfig(runtime?.env ?? {});
+  if (!oss) {
     return new Response('Image storage is not configured', { status: 500 });
   }
 
@@ -14,17 +15,20 @@ export const GET: APIRoute = async ({ params, locals }) => {
   }
 
   try {
-    const object = await IMAGES.get(key);
-    if (!object) {
+    const res = await ossGet(oss, key);
+    if (!res) {
       return new Response('Not found', { status: 404 });
     }
 
     const headers = new Headers();
-    headers.set('Content-Type', object.httpMetadata?.contentType || 'image/jpeg');
+    headers.set('Content-Type', res.headers.get('Content-Type') || 'image/jpeg');
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-    headers.set('ETag', object.etag);
+    const etag = res.headers.get('ETag');
+    if (etag) {
+      headers.set('ETag', etag);
+    }
 
-    return new Response(object.body as ReadableStream, { headers });
+    return new Response(res.body as ReadableStream, { headers });
   } catch (e) {
     return new Response('Error', { status: 500 });
   }

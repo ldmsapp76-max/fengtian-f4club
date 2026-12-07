@@ -1,5 +1,6 @@
-// 奉天F4Club — Image Upload API (R2)
+// 奉天F4Club — Image Upload API (Aliyun OSS)
 import type { APIRoute } from 'astro';
+import { getOssConfig, ossPut } from '../../../lib/oss';
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const user = (locals as any).user;
@@ -11,11 +12,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
   }
 
   const runtime = (locals as any).runtime;
-  const IMAGES = runtime?.env?.IMAGES;
-  if (!IMAGES) {
+  const oss = getOssConfig(runtime?.env ?? {});
+  if (!oss) {
     return new Response(
       JSON.stringify({
-        error: 'Image storage is not configured. Please bind an R2 bucket named IMAGES in Cloudflare.',
+        error: 'Image storage is not configured. Please configure OSS credentials in Cloudflare.',
       }),
       {
         status: 500,
@@ -36,7 +37,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     }
 
     // Validate file type.
-    // 注意：不允许 SVG —— SVG 可内嵌 JavaScript，存进 R2 后会被当图片直接 serving，
+    // 注意：不允许 SVG —— SVG 可内嵌 JavaScript，存进 OSS 后会被当图片直接 serving，
     // 造成存储型 XSS。只保留光栅格式。
     const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
     if (!allowedTypes.includes(file.type)) {
@@ -58,13 +59,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const ext = file.name.split('.').pop() || 'jpg';
     const key = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
-    // Upload to R2
+    // Upload to OSS
     const arrayBuffer = await file.arrayBuffer();
-    await IMAGES.put(key, arrayBuffer, {
-      httpMetadata: {
-        contentType: file.type,
-      },
-    });
+    await ossPut(oss, key, arrayBuffer, file.type);
 
     const url = `/api/images/${key}`;
 
